@@ -1,5 +1,4 @@
-
-name: Check TWRP Build Environment - P662L
+name: Build TWRP 12.1 - itel P40 P662L
 
 on:
   workflow_dispatch:
@@ -8,7 +7,8 @@ permissions:
   contents: read
 
 jobs:
-  check:
+  build:
+    name: Build vendor_boot for P662L
     runs-on: ubuntu-22.04
     timeout-minutes: 360
 
@@ -16,13 +16,12 @@ jobs:
       - name: Checkout Device Tree
         uses: actions/checkout@v4
 
-      - name: Free Unneeded Space
+      - name: Free Disk Space
         run: |
           df -h /
           sudo rm -rf /usr/share/dotnet
           sudo rm -rf /opt/ghc
           sudo rm -rf /usr/local/share/boost
-          sudo rm -rf /usr/local/lib/android
           sudo apt-get clean
           df -h /
 
@@ -35,9 +34,10 @@ jobs:
             libc6-dev-i386 libncurses5-dev lib32ncurses-dev \
             x11proto-core-dev libx11-dev lib32z1-dev \
             libgl1-mesa-dev libxml2-utils xsltproc unzip \
-            fontconfig python3 python-is-python3
+            fontconfig python3 python-is-python3 \
+            libssl-dev libelf-dev bc rsync lz4
 
-      - name: Install Repo Launcher
+      - name: Install Repo
         run: |
           mkdir -p "$HOME/bin"
           curl -fL https://storage.googleapis.com/git-repo-downloads/repo \
@@ -45,7 +45,7 @@ jobs:
           chmod +x "$HOME/bin/repo"
           echo "$HOME/bin" >> "$GITHUB_PATH"
 
-      - name: Initialize TWRP
+      - name: Initialize TWRP Source
         run: |
           mkdir -p "$GITHUB_WORKSPACE/twrp"
           cd "$GITHUB_WORKSPACE/twrp"
@@ -53,14 +53,50 @@ jobs:
             -u https://github.com/minimal-manifest-twrp/platform_manifest_twrp_aosp.git \
             -b twrp-12.1
 
-      - name: Check Available Space
-        run: |
-          df -h /
-          df -h "$GITHUB_WORKSPACE"
-
       - name: Sync TWRP Source
         run: |
           cd "$GITHUB_WORKSPACE/twrp"
           repo sync -c -j2 --no-clone-bundle --no-tags
           df -h /
 
+      - name: Copy P662L Device Tree
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/twrp/device/itel"
+          cp -a "$GITHUB_WORKSPACE/device/itel/P662L" \
+            "$GITHUB_WORKSPACE/twrp/device/itel/"
+          test -f "$GITHUB_WORKSPACE/twrp/device/itel/P662L/BoardConfig.mk"
+          test -f "$GITHUB_WORKSPACE/twrp/device/itel/P662L/prebuilt/Image"
+          test -f "$GITHUB_WORKSPACE/twrp/device/itel/P662L/prebuilt/dtb.img"
+          echo "P662L device tree copied successfully."
+          find "$GITHUB_WORKSPACE/twrp/device/itel/P662L/prebuilt/modules" \
+            -name '*.ko' | wc -l
+
+      - name: Configure TWRP
+        run: |
+          cd "$GITHUB_WORKSPACE/twrp"
+          export ALLOW_MISSING_DEPENDENCIES=true
+          source build/envsetup.sh
+          lunch twrp_P662L-eng
+
+      - name: Build Vendor Boot Image
+        run: |
+          cd "$GITHUB_WORKSPACE/twrp"
+          export ALLOW_MISSING_DEPENDENCIES=true
+          source build/envsetup.sh
+          lunch twrp_P662L-eng
+          mka -j2 vendorbootimage
+
+      - name: Verify Build Output
+        run: |
+          cd "$GITHUB_WORKSPACE/twrp"
+          ls -lh out/target/product/P662L/
+          test -s out/target/product/P662L/vendor_boot.img
+          echo "vendor_boot.img successfully generated."
+
+      - name: Upload TWRP Image
+        uses: actions/upload-artifact@v4
+        with:
+          name: TWRP-12.1-P662L
+          path: twrp/out/target/product/P662L/vendor_boot.img
+          if-no-files-found: error
+          retention-days: 7
