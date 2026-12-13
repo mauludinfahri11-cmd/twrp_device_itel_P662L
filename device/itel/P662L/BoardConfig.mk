@@ -4,8 +4,20 @@ DEVICE_PATH := device/itel/P662L
 TARGET_BOARD_PLATFORM := sp9863a
 TARGET_BOOTLOADER_BOARD_NAME := P662L
 
+# 64-bit kernel dan arsitektur utama
 TARGET_ARCH := arm64
+TARGET_ARCH_VARIANT := armv8-a
+TARGET_CPU_VARIANT := generic
+TARGET_CPU_ABI := arm64-v8a
+
+# ABI sekunder 32-bit
+TARGET_2ND_ARCH := arm
+TARGET_2ND_ARCH_VARIANT := armv7-a-neon
+TARGET_2ND_CPU_VARIANT := generic
+TARGET_2ND_CPU_ABI := armeabi-v7a
+TARGET_2ND_CPU_ABI2 := armeabi
 # Prebuilt stock kernel and DTB
+
 BOARD_KERNEL_IMAGE_NAME := Image
 TARGET_PREBUILT_KERNEL := $(DEVICE_PATH)/prebuilt/Image
 
