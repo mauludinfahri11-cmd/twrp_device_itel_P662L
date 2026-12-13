@@ -84,6 +84,7 @@ jobs:
           export ALLOW_MISSING_DEPENDENCIES=true
           source build/envsetup.sh
           lunch twrp_P662L-eng
+          rm -rf out/target/product/P662L/recovery
           mka -j2 vendorbootimage
 
       - name: Verify Build Output
