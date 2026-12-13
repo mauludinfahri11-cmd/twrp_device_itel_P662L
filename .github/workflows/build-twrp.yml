@@ -1,3 +1,4 @@
+
 name: Build TWRP 12.1 - itel P40 P662L
 
 on:
@@ -8,7 +9,7 @@ permissions:
 
 jobs:
   build:
-    name: Build vendor_boot for P662L
+    name: Build vendor boot for P662L
     runs-on: ubuntu-22.04
     timeout-minutes: 360
 
@@ -71,16 +72,11 @@ jobs:
           find "$GITHUB_WORKSPACE/twrp/device/itel/P662L/prebuilt/modules" \
             -name '*.ko' | wc -l
 
-      - name: Configure TWRP
-        run: |
-          cd "$GITHUB_WORKSPACE/twrp"
-          export ALLOW_MISSING_DEPENDENCIES=true
-          source build/envsetup.sh
-          lunch twrp_P662L-eng
-
       - name: Build Vendor Boot Image
         run: |
           cd "$GITHUB_WORKSPACE/twrp"
+          sed -i 's/rsync -a --exclude=sdcard/rsync -a --force --exclude=sdcard/' build/make/core/Makefile
+          grep -n 'rsync -a --force --exclude=sdcard' build/make/core/Makefile
           export ALLOW_MISSING_DEPENDENCIES=true
           source build/envsetup.sh
           lunch twrp_P662L-eng
