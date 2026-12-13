@@ -13,7 +13,7 @@ BOARD_INCLUDE_RECOVERY_RAMDISK_IN_VENDOR_BOOT := true
 BOARD_BOOTIMAGE_PARTITION_SIZE := 67108864
 BOARD_VENDOR_BOOTIMAGE_PARTITION_SIZE := 67108864
 
-BOARD_MOVE_GSI_AVB_KEYS_TO_VENDOR_BOOT := true
+# BOARD_MOVE_GSI_AVB_KEYS_TO_VENDOR_BOOT := true
 
 # Recovery kernel modules
 RECOVERY_MODULES_DIR := $(DEVICE_PATH)/prebuilt/modules
@@ -26,6 +26,8 @@ BOARD_RECOVERY_KERNEL_MODULES := \
     $(RECOVERY_MODULES_DIR)/trusty-ipc.ko \
     $(RECOVERY_MODULES_DIR)/transsion_bias_voltage.ko \
     $(RECOVERY_MODULES_DIR)/unisoc-iommu.ko \
+    $(RECOVERY_MODULES_DIR)/pinctrl-sprd.ko \
+    $(RECOVERY_MODULES_DIR)/pinctrl-sprd-sharkl3.ko \
     $(RECOVERY_MODULES_DIR)/sprd-gsp.ko \
     $(RECOVERY_MODULES_DIR)/sprd-drm.ko \
     $(RECOVERY_MODULES_DIR)/sprd_systimer.ko \
