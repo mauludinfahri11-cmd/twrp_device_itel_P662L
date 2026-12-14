@@ -21,6 +21,7 @@ jobs:
         run: |
           df -h /
           sudo rm -rf /usr/share/dotnet
+          sudo rm -rf /opt/ghc
           sudo rm -rf /usr/local/share/boost
           sudo apt-get clean
           df -h /
@@ -57,7 +58,9 @@ jobs:
       - name: Sync TWRP Source
         run: |
           cd "$GITHUB_WORKSPACE/twrp"
+
           repo sync -c -j2 --no-clone-bundle --no-tags
+
           df -h /
 
       - name: Copy P662L Device Tree
@@ -89,43 +92,111 @@ jobs:
             echo "Modules directory not found."
           fi
 
+      - name: Configure P662L Boot Header Version
+        run: |
+          DEVICE="$GITHUB_WORKSPACE/twrp/device/itel/P662L"
+          BOARD_CONFIG="$DEVICE/BoardConfig.mk"
+
+          test -f "$BOARD_CONFIG"
+
+          python3 - "$BOARD_CONFIG" <<'PY'
+          from pathlib import Path
+          import sys
+
+          path = Path(sys.argv[1])
+
+          lines = [
+              line for line in path.read_text().splitlines()
+              if not line.lstrip().startswith("BOARD_BOOT_HEADER_VERSION")
+          ]
+
+          content = "\n".join(lines).rstrip()
+          content += (
+              "\n\n# P662L stock boot and vendor_boot use header version 4\n"
+              "BOARD_BOOT_HEADER_VERSION := 4\n"
+          )
+
+          path.write_text(content)
+          print("BOARD_BOOT_HEADER_VERSION := 4")
+          PY
+
+          echo "===== BOARD CONFIGURATION ====="
+          tail -15 "$BOARD_CONFIG"
+
       - name: Build Vendor Boot Image
         run: |
           cd "$GITHUB_WORKSPACE/twrp"
+
+          echo "===== PATCH RSYNC ====="
+
+          MAKEFILE="build/make/core/Makefile"
+          test -f "$MAKEFILE"
+
+          python3 - "$MAKEFILE" <<'PY'
+          from pathlib import Path
+          import sys
+
+          path = Path(sys.argv[1])
+          text = path.read_text()
+
+          old = "rsync -a --exclude=sdcard"
+          new = "rsync -a --force --exclude=sdcard"
+
+          if old in text:
+              text = text.replace(old, new)
+              path.write_text(text)
+              print("Rsync patch applied.")
+          elif new in text:
+              print("Rsync patch already exists.")
+          else:
+              raise SystemExit(
+                  "ERROR: Expected rsync command was not found in Makefile."
+              )
+
+          if new not in path.read_text():
+              raise SystemExit("ERROR: Rsync patch verification failed.")
+          PY
+
+          grep -nF 'rsync -a --force --exclude=sdcard' "$MAKEFILE"
 
           export ALLOW_MISSING_DEPENDENCIES=true
 
           source build/envsetup.sh
           lunch twrp_P662L-eng
 
-          echo "===== BUILD CONFIGURATION ====="
-          get_build_var BOARD_BOOT_HEADER_VERSION || true
-          get_build_var BOARD_INCLUDE_RECOVERY_RAMDISK_IN_VENDOR_BOOT || true
-          get_build_var BOARD_MOVE_RECOVERY_RESOURCES_TO_VENDOR_BOOT || true
+          echo "===== CHECK BOOT HEADER VERSION ====="
 
-          echo "===== MKBOOTIMG SOURCE FILES ====="
-          find . -path '*/mkbootimg.py' -print 2>/dev/null || true
+          HEADER_VERSION="$(get_build_var BOARD_BOOT_HEADER_VERSION)"
 
-          echo "===== MKBOOTIMG SOURCE SUPPORT ====="
-          grep -R -nE \
-            'ramdisk_type|ramdisk_name|vendor_ramdisk_fragment|parse_vendor_ramdisk_args' \
-            system/tools/mkbootimg 2>/dev/null | head -100 || true
+          echo "BOARD_BOOT_HEADER_VERSION=$HEADER_VERSION"
 
-          echo "===== GENERATED MKBOOTIMG FILE ====="
-          MKBOOT="out/host/linux-x86/bin/mkbootimg"
-
-          if [ -f "$MKBOOT/mkbootimg.py" ]; then
-            grep -nE \
-              'ramdisk_type|ramdisk_name|vendor_ramdisk_fragment|parse_vendor_ramdisk_args' \
-              "$MKBOOT/mkbootimg.py" || true
-          else
-            echo "Generated mkbootimg.py not found."
+          if [ "$HEADER_VERSION" != "4" ]; then
+            echo "ERROR: Boot header version must be 4."
+            exit 1
           fi
 
+          echo "===== MKBOOTIMG SOURCE SUPPORT ====="
+
+          if [ -f system/tools/mkbootimg/mkbootimg.py ]; then
+            grep -nE \
+              'parse_vendor_ramdisk_args|args.header_version > 3|vendor_ramdisk_fragment' \
+              system/tools/mkbootimg/mkbootimg.py || true
+          else
+            echo "mkbootimg source file not found at expected path."
+          fi
+
+          echo "===== GENERATED MKBOOTIMG ====="
+
+          ls -lh out/host/linux-x86/bin/mkbootimg || true
+
+          file out/host/linux-x86/bin/mkbootimg || true
+
           echo "===== MKBOOTIMG HELP ====="
+
           out/host/linux-x86/bin/mkbootimg --help 2>&1 | tail -60 || true
 
           echo "===== BUILD VENDOR BOOT ====="
+
           mka -j2 vendorbootimage
 
       - name: Verify Build Output
@@ -136,15 +207,19 @@ jobs:
           OUTPUT="out/target/product/P662L/vendor_boot.img"
 
           echo "===== BUILD OUTPUT ====="
+
           ls -lh out/target/product/P662L/
 
-          test -s "$OUTPUT"
+          if [ ! -s "$OUTPUT" ]; then
+            echo "ERROR: vendor_boot.img was not generated."
+            exit 1
+          fi
 
-          echo "===== IMAGE INFORMATION ====="
-          file "$OUTPUT"
+          echo "===== VENDOR BOOT IMAGE ====="
+
           ls -lh "$OUTPUT"
 
-          echo "vendor_boot.img successfully generated."
+          echo "SUCCESS: vendor_boot.img generated."
 
       - name: Upload TWRP Image
         if: success()
