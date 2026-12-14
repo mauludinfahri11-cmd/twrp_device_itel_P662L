@@ -41,8 +41,10 @@ jobs:
       - name: Install Repo
         run: |
           mkdir -p "$HOME/bin"
+
           curl -fL https://storage.googleapis.com/git-repo-downloads/repo \
             -o "$HOME/bin/repo"
+
           chmod +x "$HOME/bin/repo"
           echo "$HOME/bin" >> "$GITHUB_PATH"
 
@@ -92,7 +94,7 @@ jobs:
             echo "Modules directory not found."
           fi
 
-      - name: Configure P662L Boot Header Version
+      - name: Configure P662L Vendor Boot
         run: |
           DEVICE="$GITHUB_WORKSPACE/twrp/device/itel/P662L"
           BOARD_CONFIG="$DEVICE/BoardConfig.mk"
@@ -101,27 +103,62 @@ jobs:
 
           python3 - "$BOARD_CONFIG" <<'PY'
           from pathlib import Path
+          import re
           import sys
 
           path = Path(sys.argv[1])
+          lines = path.read_text().splitlines()
+          cleaned = []
 
-          lines = [
-              line for line in path.read_text().splitlines()
-              if not line.lstrip().startswith("BOARD_BOOT_HEADER_VERSION")
-          ]
+          for line in lines:
+              stripped = line.lstrip()
 
-          content = "\n".join(lines).rstrip()
-          content += (
-              "\n\n# P662L stock boot and vendor_boot use header version 4\n"
-              "BOARD_BOOT_HEADER_VERSION := 4\n"
-          )
+              if stripped.startswith("BOARD_BOOT_HEADER_VERSION"):
+                  continue
+
+              if stripped.startswith("BOARD_MOVE_RECOVERY_RESOURCES_TO_VENDOR_BOOT"):
+                  continue
+
+              if stripped.startswith("BOARD_INCLUDE_RECOVERY_RAMDISK_IN_VENDOR_BOOT"):
+                  continue
+
+              if stripped.startswith("BOARD_MKBOOTIMG_ARGS") and "--header_version" in line:
+                  line = re.sub(
+                      r'--header_version\s+\S+',
+                      '',
+                      line
+                  )
+
+                  if re.match(
+                      r'^\s*BOARD_MKBOOTIMG_ARGS\s*(\+=|:=|\?=)\s*$',
+                      line
+                  ):
+                      continue
+
+              cleaned.append(line)
+
+          content = "\n".join(cleaned).rstrip()
+
+          content += """
+
+          # P662L stock vendor_boot uses header version 4
+          BOARD_BOOT_HEADER_VERSION := 4
+
+          # Recovery ramdisk is included in vendor_boot
+          BOARD_MOVE_RECOVERY_RESOURCES_TO_VENDOR_BOOT := true
+          BOARD_INCLUDE_RECOVERY_RAMDISK_IN_VENDOR_BOOT := true
+
+          # Explicit mkbootimg header version argument
+          BOARD_MKBOOTIMG_ARGS += --header_version 4
+          """
 
           path.write_text(content)
-          print("BOARD_BOOT_HEADER_VERSION := 4")
+
+          print("P662L vendor boot configuration updated.")
           PY
 
           echo "===== BOARD CONFIGURATION ====="
-          tail -15 "$BOARD_CONFIG"
+          tail -25 "$BOARD_CONFIG"
 
       - name: Build Vendor Boot Image
         run: |
@@ -130,6 +167,7 @@ jobs:
           echo "===== PATCH RSYNC ====="
 
           MAKEFILE="build/make/core/Makefile"
+
           test -f "$MAKEFILE"
 
           python3 - "$MAKEFILE" <<'PY'
@@ -137,20 +175,20 @@ jobs:
           import sys
 
           path = Path(sys.argv[1])
-          text = path.read_text()
+          content = path.read_text()
 
           old = "rsync -a --exclude=sdcard"
           new = "rsync -a --force --exclude=sdcard"
 
-          if old in text:
-              text = text.replace(old, new)
-              path.write_text(text)
-              print("Rsync patch applied.")
-          elif new in text:
+          if new in content:
               print("Rsync patch already exists.")
+          elif old in content:
+              content = content.replace(old, new)
+              path.write_text(content)
+              print("Rsync patch successfully applied.")
           else:
               raise SystemExit(
-                  "ERROR: Expected rsync command was not found in Makefile."
+                  "ERROR: Original rsync command not found."
               )
 
           if new not in path.read_text():
@@ -171,29 +209,51 @@ jobs:
           echo "BOARD_BOOT_HEADER_VERSION=$HEADER_VERSION"
 
           if [ "$HEADER_VERSION" != "4" ]; then
-            echo "ERROR: Boot header version must be 4."
+            echo "ERROR: Boot header version is not 4."
             exit 1
           fi
 
-          echo "===== MKBOOTIMG SOURCE SUPPORT ====="
+          echo "===== CHECK RECOVERY CONFIGURATION ====="
 
-          if [ -f system/tools/mkbootimg/mkbootimg.py ]; then
-            grep -nE \
-              'parse_vendor_ramdisk_args|args.header_version > 3|vendor_ramdisk_fragment' \
-              system/tools/mkbootimg/mkbootimg.py || true
-          else
-            echo "mkbootimg source file not found at expected path."
+          MOVE_RECOVERY="$(get_build_var BOARD_MOVE_RECOVERY_RESOURCES_TO_VENDOR_BOOT)"
+          INCLUDE_RECOVERY="$(get_build_var BOARD_INCLUDE_RECOVERY_RAMDISK_IN_VENDOR_BOOT)"
+
+          echo "MOVE_RECOVERY=$MOVE_RECOVERY"
+          echo "INCLUDE_RECOVERY=$INCLUDE_RECOVERY"
+
+          if [ "$MOVE_RECOVERY" != "true" ] || [ "$INCLUDE_RECOVERY" != "true" ]; then
+            echo "ERROR: Recovery vendor boot configuration is incorrect."
+            exit 1
           fi
+
+          echo "===== CHECK MKBOOTIMG ARGUMENTS ====="
+
+          MKBOOTIMG_ARGS="$(get_build_var BOARD_MKBOOTIMG_ARGS)"
+
+          echo "BOARD_MKBOOTIMG_ARGS=$MKBOOTIMG_ARGS"
+
+          case "$MKBOOTIMG_ARGS" in
+            *"--header_version 4"*)
+              echo "Header version argument confirmed."
+              ;;
+            *)
+              echo "ERROR: --header_version 4 is missing."
+              exit 1
+              ;;
+          esac
+
+          echo "===== MKBOOTIMG SOURCE ====="
+
+          find system/tools/mkbootimg \
+            -maxdepth 2 -name 'mkbootimg.py' -print 2>/dev/null || true
+
+          grep -nE \
+            'parse_vendor_ramdisk_args|args.header_version > 3|vendor_ramdisk_fragment' \
+            system/tools/mkbootimg/mkbootimg.py 2>/dev/null || true
 
           echo "===== GENERATED MKBOOTIMG ====="
 
           ls -lh out/host/linux-x86/bin/mkbootimg || true
-
-          file out/host/linux-x86/bin/mkbootimg || true
-
-          echo "===== MKBOOTIMG HELP ====="
-
-          out/host/linux-x86/bin/mkbootimg --help 2>&1 | tail -60 || true
 
           echo "===== BUILD VENDOR BOOT ====="
 
@@ -215,8 +275,9 @@ jobs:
             exit 1
           fi
 
-          echo "===== VENDOR BOOT IMAGE ====="
+          echo "===== IMAGE INFORMATION ====="
 
+          file "$OUTPUT"
           ls -lh "$OUTPUT"
 
           echo "SUCCESS: vendor_boot.img generated."
