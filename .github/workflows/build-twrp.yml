@@ -77,9 +77,24 @@ jobs:
           cd "$GITHUB_WORKSPACE/twrp"
           sed -i 's/rsync -a --exclude=sdcard/rsync -a --force --exclude=sdcard/' build/make/core/Makefile
           grep -n 'rsync -a --force --exclude=sdcard' build/make/core/Makefile
+
           export ALLOW_MISSING_DEPENDENCIES=true
           source build/envsetup.sh
           lunch twrp_P662L-eng
+
+          echo "===== MKBOOTIMG SOURCE ====="
+          find system -name mkbootimg.py -print
+          grep -nE 'ramdisk_type|vendor_ramdisk_fragment|ramdisk_name' \
+            system/tools/mkbootimg/mkbootimg.py || true
+
+          echo "===== BUILT MKBOOTIMG ====="
+          if [ -f out/host/linux-x86/bin/mkbootimg/mkbootimg.py ]; then
+            grep -nE 'ramdisk_type|vendor_ramdisk_fragment|ramdisk_name' \
+              out/host/linux-x86/bin/mkbootimg/mkbootimg.py || true
+          else
+            echo "Built mkbootimg.py not found yet."
+          fi
+
           rm -rf out/target/product/P662L/recovery
           mka -j2 vendorbootimage
 
