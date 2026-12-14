@@ -70,22 +70,27 @@ jobs:
           cp -a "$GITHUB_WORKSPACE/device/itel/P662L" \
             "$GITHUB_WORKSPACE/twrp/device/itel/"
 
-          test -f "$GITHUB_WORKSPACE/twrp/device/itel/P662L/BoardConfig.mk"
-          test -f "$GITHUB_WORKSPACE/twrp/device/itel/P662L/prebuilt/Image"
-          test -f "$GITHUB_WORKSPACE/twrp/device/itel/P662L/prebuilt/dtb.img"
+          DEVICE="$GITHUB_WORKSPACE/twrp/device/itel/P662L"
+
+          test -f "$DEVICE/BoardConfig.mk"
+          test -f "$DEVICE/prebuilt/Image"
+          test -f "$DEVICE/prebuilt/dtb.img"
 
           echo "===== DEVICE TREE CHECK ====="
           echo "P662L device tree copied successfully."
 
           echo "===== KERNEL ====="
-          ls -lh "$GITHUB_WORKSPACE/twrp/device/itel/P662L/prebuilt/Image"
+          ls -lh "$DEVICE/prebuilt/Image"
 
           echo "===== DTB ====="
-          ls -lh "$GITHUB_WORKSPACE/twrp/device/itel/P662L/prebuilt/dtb.img"
+          ls -lh "$DEVICE/prebuilt/dtb.img"
 
           echo "===== MODULE COUNT ====="
-          find "$GITHUB_WORKSPACE/twrp/device/itel/P662L/prebuilt/modules" \
-            -name '*.ko' | wc -l
+          if [ -d "$DEVICE/prebuilt/modules" ]; then
+            find "$DEVICE/prebuilt/modules" -type f -name '*.ko' | wc -l
+          else
+            echo "Modules directory not found."
+          fi
 
       - name: Build Vendor Boot Image
         run: |
@@ -111,15 +116,16 @@ jobs:
 
           echo "===== ALL MKBOOTIMG FILES ====="
           find . \( -name 'mkbootimg.py' -o -name '__main__.py' \) \
-            -print 2>/dev/null
+            -print 2>/dev/null || true
 
           echo "===== SOURCE MKBOOTIMG LOCATIONS ====="
-          find . -path '*/mkbootimg.py' -print 2>/dev/null
+          find . -path '*/mkbootimg.py' -print 2>/dev/null || true
 
           echo "===== SOURCE VENDOR RAMDISK SUPPORT ====="
           grep -R -nE \
             'parse_vendor_ramdisk_args|vendor_ramdisk_fragment|ramdisk_type|ramdisk_name' \
-            system/tools/mkbootimg bootable build 2>/dev/null | head -100 || true
+            system/tools/mkbootimg bootable build \
+            2>/dev/null | head -100 || true
 
           echo "===== GENERATED MKBOOTIMG PARSER ====="
           if [ -f out/host/linux-x86/bin/mkbootimg/mkbootimg.py ]; then
@@ -148,10 +154,19 @@ jobs:
         run: |
           cd "$GITHUB_WORKSPACE/twrp"
 
+          OUTPUT="out/target/product/P662L/vendor_boot.img"
+
           echo "===== BUILD OUTPUT ====="
           ls -lh out/target/product/P662L/
 
-          test -s out/target/product/P662L/vendor_boot.img
+          if [ ! -s "$OUTPUT" ]; then
+            echo "ERROR: vendor_boot.img was not generated."
+            exit 1
+          fi
+
+          echo "===== VENDOR BOOT IMAGE ====="
+          file "$OUTPUT"
+          ls -lh "$OUTPUT"
 
           echo "vendor_boot.img successfully generated."
 
