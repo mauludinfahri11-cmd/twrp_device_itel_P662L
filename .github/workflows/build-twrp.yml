@@ -1,4 +1,3 @@
-
 name: Build TWRP 12.1 - itel P40 P662L
 
 on:
@@ -65,44 +64,60 @@ jobs:
           mkdir -p "$GITHUB_WORKSPACE/twrp/device/itel"
           cp -a "$GITHUB_WORKSPACE/device/itel/P662L" \
             "$GITHUB_WORKSPACE/twrp/device/itel/"
+
           test -f "$GITHUB_WORKSPACE/twrp/device/itel/P662L/BoardConfig.mk"
           test -f "$GITHUB_WORKSPACE/twrp/device/itel/P662L/prebuilt/Image"
           test -f "$GITHUB_WORKSPACE/twrp/device/itel/P662L/prebuilt/dtb.img"
+
           echo "P662L device tree copied successfully."
+
           find "$GITHUB_WORKSPACE/twrp/device/itel/P662L/prebuilt/modules" \
             -name '*.ko' | wc -l
 
       - name: Build Vendor Boot Image
         run: |
           cd "$GITHUB_WORKSPACE/twrp"
-          sed -i 's/rsync -a --exclude=sdcard/rsync -a --force --exclude=sdcard/' build/make/core/Makefile
-          grep -n 'rsync -a --force --exclude=sdcard' build/make/core/Makefile
+
+          sed -i 's/rsync -a --exclude=sdcard/rsync -a --force --exclude=sdcard/' \
+            build/make/core/Makefile
+
+          grep -n 'rsync -a --force --exclude=sdcard' \
+            build/make/core/Makefile
 
           export ALLOW_MISSING_DEPENDENCIES=true
+
           source build/envsetup.sh
           lunch twrp_P662L-eng
 
-          echo "===== MKBOOTIMG SOURCE ====="
-          find system -name mkbootimg.py -print
-          grep -nE 'ramdisk_type|vendor_ramdisk_fragment|ramdisk_name' \
-            system/tools/mkbootimg/mkbootimg.py || true
+          echo "===== ALL MKBOOTIMG FILES ====="
+          find . \( -name 'mkbootimg.py' -o -name '__main__.py' \)
+
+          echo "===== SOURCE ARGUMENTS ====="
+          grep -R -nE 'ramdisk_type|vendor_ramdisk_fragment|ramdisk_name' \
+            system/tools/mkbootimg 2>/dev/null | head -80 || true
 
           echo "===== BUILT MKBOOTIMG ====="
           if [ -f out/host/linux-x86/bin/mkbootimg/mkbootimg.py ]; then
             grep -nE 'ramdisk_type|vendor_ramdisk_fragment|ramdisk_name' \
               out/host/linux-x86/bin/mkbootimg/mkbootimg.py || true
           else
-            echo "Built mkbootimg.py not found yet."
+            echo "Built mkbootimg.py not found."
           fi
 
-          rm -rf out/target/product/P662L/recovery
+          echo "===== MKBOOTIMG ENTRY POINT ====="
+          sed -n '1,80p' out/host/linux-x86/bin/mkbootimg/__main__.py || true
+
+          echo "===== BUILD VENDOR BOOT ====="
           mka -j2 vendorbootimage
 
       - name: Verify Build Output
         run: |
           cd "$GITHUB_WORKSPACE/twrp"
+
           ls -lh out/target/product/P662L/
+
           test -s out/target/product/P662L/vendor_boot.img
+
           echo "vendor_boot.img successfully generated."
 
       - name: Upload TWRP Image
